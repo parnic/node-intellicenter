@@ -68,7 +68,8 @@ function parseDnsName(msg: Buffer, startOffset: number): dnsAnswerParseResult {
     const pointerMask = (1 << 6) | (1 << 7);
     if ((nextByte & pointerMask) === pointerMask) {
       offset++;
-      const pointerOffset = msg.readUInt8(offset);
+      const pointerOffset =
+        ((nextByte & ~pointerMask) << 8) | msg.readUInt8(offset);
       offset++;
       const nestedResult = parseDnsName(msg, pointerOffset);
       if (result.name.length > 0 && nestedResult.name.length > 0) {

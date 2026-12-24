@@ -9,6 +9,8 @@ const events_1 = require("events");
 const debug_1 = __importDefault(require("debug"));
 const dns_js_1 = require("./dns.js");
 const debugFind = (0, debug_1.default)("ic:find");
+const mdnsAddress = "224.0.0.251";
+const mdnsPort = 5353;
 /**
  * Contains connection information for an IntelliCenter controller.
  */
@@ -75,11 +77,11 @@ class FindUnits extends events_1.EventEmitter {
             this.finder?.setMulticastTTL(128);
             if (!this.bound) {
                 this.bound = true;
-                this.sendServerBroadcast();
+                this.sendServerBroadcast(this.finder);
             }
         })
             .on("message", (msg) => {
-            this.foundServer(msg);
+            this.processMessage(msg);
         })
             .on("close", () => {
             debugFind("Finder socket closed.");
@@ -87,11 +89,43 @@ class FindUnits extends events_1.EventEmitter {
         })
             .on("error", (e) => {
             debugFind("Finder socket error: %O", e);
+            this.closeMdnsSocket();
             this.emit("error", e);
+        });
+        this.mdnsSocket = (0, dgram_1.createSocket)({ type: "udp4", reuseAddr: true });
+        this.mdnsSocket
+            .on("listening", () => {
+            try {
+                if (this.broadcastInterface) {
+                    this.mdnsSocket?.addMembership(mdnsAddress, this.broadcastInterface);
+                    this.mdnsSocket?.setMulticastInterface(this.broadcastInterface);
+                }
+                else {
+                    this.mdnsSocket?.addMembership(mdnsAddress);
+                }
+                this.mdnsSocket?.setMulticastTTL(255);
+            }
+            catch (e) {
+                debugFind("Unable to join the mDNS multicast group: %O", e);
+                this.closeMdnsSocket();
+                return;
+            }
+            this.mdnsBound = true;
+            this.sendServerBroadcast(this.mdnsSocket);
+        })
+            .on("message", (msg) => {
+            this.processMessage(msg);
+        })
+            .on("error", (e) => {
+            debugFind("mDNS socket error: %O", e);
+            this.closeMdnsSocket();
         });
     }
     finder;
+    mdnsSocket;
     bound = false;
+    mdnsBound = false;
+    foundThisSearch = new Set();
     message;
     units = [];
     /**
@@ -103,11 +137,16 @@ class FindUnits extends events_1.EventEmitter {
             debugFind("Cannot search with a closed finder.");
             return;
         }
+        this.foundThisSearch.clear();
         if (!this.bound) {
             this.finder.bind();
+            this.mdnsSocket?.bind(mdnsPort);
         }
         else {
-            this.sendServerBroadcast();
+            this.sendServerBroadcast(this.finder);
+            if (this.mdnsBound) {
+                this.sendServerBroadcast(this.mdnsSocket);
+            }
         }
     }
     /**
@@ -133,7 +172,25 @@ class FindUnits extends events_1.EventEmitter {
         });
         return p;
     }
-    foundServer(msg) {
+    processMessage(msg) {
+        let unit;
+        try {
+            unit = this.parseUnit(msg);
+        }
+        catch (e) {
+            debugFind("Ignoring malformed mDNS message: %O", e);
+        }
+        if (!unit) {
+            return;
+        }
+        const key = `${unit.addressStr}:${unit.port.toString()}`;
+        if (this.foundThisSearch.has(key)) {
+            return;
+        }
+        this.foundThisSearch.add(key);
+        this.emit("serverFound", unit);
+    }
+    parseUnit(msg) {
         let flags = 0;
         if (msg.length > 4) {
             flags = msg.readUInt16BE(2);
@@ -174,13 +231,16 @@ class FindUnits extends events_1.EventEmitter {
             }
         }
         if (records.find((r) => r.name.startsWith("Pentair -i"))) {
-            const srv = records.find((r) => r instanceof dns_js_1.SrvRecord);
-            const a = records.find((r) => r instanceof dns_js_1.ARecord);
+            const srv = records
+                .filter((r) => r instanceof dns_js_1.SrvRecord)
+                .find((r) => r.name.startsWith("Pentair -i"));
+            const a = records
+                .filter((r) => r instanceof dns_js_1.ARecord)
+                .find((r) => r.name === srv?.target);
             if (!srv || !a) {
                 return;
             }
-            const unit = new UnitInfo(srv.name, a.name, srv.port, a.address);
-            this.emit("serverFound", unit);
+            return new UnitInfo(srv.name, a.name, srv.port, a.address);
         }
         else {
             debugFind("  found something that wasn't an IntelliCenter unit: %s", records
@@ -189,18 +249,24 @@ class FindUnits extends events_1.EventEmitter {
                 .join(", "));
         }
     }
-    sendServerBroadcast() {
-        if (!this.finder) {
+    sendServerBroadcast(socket) {
+        if (!socket) {
             debugFind("Cannot send server broadcast with a closed finder.");
             return;
         }
-        this.finder.send(this.message, 0, this.message.length, 5353, "224.0.0.251");
+        socket.send(this.message, 0, this.message.length, mdnsPort, mdnsAddress);
         debugFind("Looking for IntelliCenter hosts...");
+    }
+    closeMdnsSocket() {
+        this.mdnsSocket?.close();
+        this.mdnsSocket = undefined;
+        this.mdnsBound = false;
     }
     /**
      * Closes the finder socket. Finder is no longer usable after this.
      */
     close() {
+        this.closeMdnsSocket();
         this.finder?.close();
     }
 }

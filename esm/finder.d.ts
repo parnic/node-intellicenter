@@ -28,7 +28,10 @@ export declare class FindUnits extends EventEmitter {
      */
     constructor(broadcastInterface?: string | undefined);
     private finder?;
+    private mdnsSocket?;
     private bound;
+    private mdnsBound;
+    private foundThisSearch;
     private message;
     private units;
     /**
@@ -43,8 +46,10 @@ export declare class FindUnits extends EventEmitter {
      * @returns Promise resolving to a list of discovered {@linkcode UnitInfo}, if any.
      */
     searchAsync(searchTimeMs?: number): Promise<UnitInfo[]>;
-    private foundServer;
+    private processMessage;
+    private parseUnit;
     private sendServerBroadcast;
+    private closeMdnsSocket;
     /**
      * Closes the finder socket. Finder is no longer usable after this.
      */

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.5] - 2026-12-24
+
+### Fixed
+
+- The finder now also searches from port 5353, so controllers behind mDNS proxies that ignore queries from other ports are found.
+- The finder no longer mixes up other devices' records with the controller's when they share a response, and ignores malformed responses.
+- The finder reports each controller at most once per search.
+
 ## [v0.5.4] = 2026-12-06
 
 ### Changed
