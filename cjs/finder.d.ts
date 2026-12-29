@@ -30,7 +30,6 @@ export declare class FindUnits extends EventEmitter {
     private finder?;
     private mdnsSocket?;
     private bound;
-    private mdnsBound;
     private foundThisSearch;
     private message;
     private units;
@@ -48,6 +47,7 @@ export declare class FindUnits extends EventEmitter {
     searchAsync(searchTimeMs?: number): Promise<UnitInfo[]>;
     private processMessage;
     private parseUnit;
+    private createMdnsSocket;
     private sendServerBroadcast;
     private closeMdnsSocket;
     /**

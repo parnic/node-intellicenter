@@ -92,39 +92,11 @@ class FindUnits extends events_1.EventEmitter {
             this.closeMdnsSocket();
             this.emit("error", e);
         });
-        this.mdnsSocket = (0, dgram_1.createSocket)({ type: "udp4", reuseAddr: true });
-        this.mdnsSocket
-            .on("listening", () => {
-            try {
-                if (this.broadcastInterface) {
-                    this.mdnsSocket?.addMembership(mdnsAddress, this.broadcastInterface);
-                    this.mdnsSocket?.setMulticastInterface(this.broadcastInterface);
-                }
-                else {
-                    this.mdnsSocket?.addMembership(mdnsAddress);
-                }
-                this.mdnsSocket?.setMulticastTTL(255);
-            }
-            catch (e) {
-                debugFind("Unable to join the mDNS multicast group: %O", e);
-                this.closeMdnsSocket();
-                return;
-            }
-            this.mdnsBound = true;
-            this.sendServerBroadcast(this.mdnsSocket);
-        })
-            .on("message", (msg) => {
-            this.processMessage(msg);
-        })
-            .on("error", (e) => {
-            debugFind("mDNS socket error: %O", e);
-            this.closeMdnsSocket();
-        });
+        this.mdnsSocket = this.createMdnsSocket();
     }
     finder;
     mdnsSocket;
     bound = false;
-    mdnsBound = false;
     foundThisSearch = new Set();
     message;
     units = [];
@@ -144,9 +116,10 @@ class FindUnits extends events_1.EventEmitter {
         }
         else {
             this.sendServerBroadcast(this.finder);
-            if (this.mdnsBound) {
-                this.sendServerBroadcast(this.mdnsSocket);
-            }
+            // a socket that failed to join the group, or lost its membership when the network dropped, never recovers
+            this.closeMdnsSocket();
+            this.mdnsSocket = this.createMdnsSocket();
+            this.mdnsSocket.bind(mdnsPort);
         }
     }
     /**
@@ -249,6 +222,36 @@ class FindUnits extends events_1.EventEmitter {
                 .join(", "));
         }
     }
+    createMdnsSocket() {
+        const socket = (0, dgram_1.createSocket)({ type: "udp4", reuseAddr: true });
+        socket
+            .on("listening", () => {
+            try {
+                if (this.broadcastInterface) {
+                    this.mdnsSocket?.addMembership(mdnsAddress, this.broadcastInterface);
+                    this.mdnsSocket?.setMulticastInterface(this.broadcastInterface);
+                }
+                else {
+                    this.mdnsSocket?.addMembership(mdnsAddress);
+                }
+                this.mdnsSocket?.setMulticastTTL(255);
+            }
+            catch (e) {
+                debugFind("Unable to join the mDNS multicast group: %O", e);
+                this.closeMdnsSocket();
+                return;
+            }
+            this.sendServerBroadcast(this.mdnsSocket);
+        })
+            .on("message", (msg) => {
+            this.processMessage(msg);
+        })
+            .on("error", (e) => {
+            debugFind("mDNS socket error: %O", e);
+            this.closeMdnsSocket();
+        });
+        return socket;
+    }
     sendServerBroadcast(socket) {
         if (!socket) {
             debugFind("Cannot send server broadcast with a closed finder.");
@@ -260,7 +263,6 @@ class FindUnits extends events_1.EventEmitter {
     closeMdnsSocket() {
         this.mdnsSocket?.close();
         this.mdnsSocket = undefined;
-        this.mdnsBound = false;
     }
     /**
      * Closes the finder socket. Finder is no longer usable after this.

@@ -7,6 +7,7 @@ import {
   it,
   jest,
 } from "@jest/globals";
+import { Socket } from "dgram";
 
 const TypeA = 1;
 const TypePtr = 12;
@@ -109,6 +110,29 @@ describe("FindUnits responses", () => {
         record(pointer(targetOffset), TypeA, Buffer.from([10, 0, 2, 41])),
       ),
     );
+    expect(found).toEqual(["10.0.2.41:6680"]);
+  });
+
+  it("replaces a socket that could not join the group on the next search", () => {
+    const failed = finder["mdnsSocket"];
+    const udp = finder["finder"];
+    if (!failed || !udp) {
+      throw new Error("expected both sockets");
+    }
+
+    jest.spyOn(failed, "addMembership").mockImplementation(() => {
+      throw new Error("ENODEV");
+    });
+    failed.emit("listening");
+    expect(finder["mdnsSocket"]).toBeUndefined();
+
+    finder["bound"] = true;
+    jest.spyOn(udp, "send").mockReturnValue();
+    const bind = jest.spyOn(Socket.prototype, "bind").mockReturnThis();
+    finder.search();
+    bind.mockRestore();
+
+    receive(response(...unitRecords));
     expect(found).toEqual(["10.0.2.41:6680"]);
   });
 

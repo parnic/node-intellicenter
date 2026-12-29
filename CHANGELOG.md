@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Repeated searches recover from a network outage: the port 5353 socket is now recreated on each search instead of staying closed, or without its multicast membership, until the finder is replaced.
+
 ## [v0.5.5] - 2026-12-24
 
 ### Fixed
